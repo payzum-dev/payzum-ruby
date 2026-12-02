@@ -1,0 +1,43 @@
+# payzum (Ruby SDK)
+
+> Official Ruby SDK for Payzum — non-custodial crypto and stablecoin payments.
+> Signature header names and algorithms are fixed internally so they cannot be
+> misconfigured.
+
+Install: `gem 'payzum'` (Ruby 3.0+, zero runtime dependencies)
+
+## Start here
+- README.md — six sections: charge, notify, statuses, errors, exact amounts, testing
+- https://merchant.payzum.com/llms-full.txt — the API quickstarts are its §0
+- https://merchant.payzum.com/docs
+
+## What the SDK guarantees
+- **Three webhook families, fixed headers**: payment IPN = HMAC-SHA-512 over the
+  RAW body in `x-nowpayments-sig`; CoinPayments IPN = HMAC-SHA-512 in `HMAC`,
+  form-urlencoded; mass payout = HMAC-SHA-256 in `X-Payzum-Signature`. Do NOT
+  swap them: 20 of 21 cart plugins read the mass-payout header for a payment IPN
+  and never settled an order.
+- **10-minute replay window** on the signed `event_at`, guarded both directions.
+  A payload without a timestamp is rejected.
+- **Deduplicate on the signed event id** inside the body
+  (`Verifier#event_id_from_payload`). The `x-payzum-event-id` header is not
+  signed; the verifier rejects a delivery whose header disagrees with it.
+- **Exact decimals**: every number decodes to its source text; `price_amount`
+  goes out as a JSON number with every supplied digit.
+- **Create is never retried without an `idempotency_key`**; with one it waits out
+  the ~60 s consistency window first (`Client::CONSISTENCY_WINDOW`).
+- **16 error codes, exactly 3 retryable** (`RATE_LIMIT_EXCEEDED`,
+  `INTERNAL_ERROR`, `RATE_PROVIDER_DOWN`). `QUOTA_EXCEEDED` is a 429 and is NOT
+  retryable.
+- **Five statuses** plus `Status.from_buyer` for `pending`/`partial`/`paid`/
+  `overpaid`/`expired`/`cancelled`. Unknown values raise instead of guessing.
+
+## Environments
+- Production: `https://merchant.payzum.com` (`Payzum::Payzum.new(key)`)
+- Staging: `https://staging.payzum.com` (`Payzum::Payzum.sandbox(key)`) —
+  isolated data and **separate API keys**
+- `api.payzum.com` does NOT serve the API.
+
+## Siblings
+- payzum-php, payzum-node, payzum-python, payzum-rust, payzum-go
+- payzum-openapi — the OpenAPI 3.1 contract and the shared webhook vectors
