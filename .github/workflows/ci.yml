@@ -22,13 +22,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out the shared vectors
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
-        with:
-          repository: payzum-dev/payzum-openapi
-          path: sdks/payzum-openapi
-          persist-credentials: false
-
       - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
         with:
           ruby-version: '3.3'
@@ -76,6 +69,13 @@ jobs:
           # otherwise silently rewrite conformance verdicts.
           ref: v0.1.1
           path: sdks/payzum-conformance
+          persist-credentials: false
+
+      - name: Check out the shared vectors
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          repository: payzum-dev/payzum-openapi
+          path: sdks/payzum-openapi
           persist-credentials: false
 
       - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
