@@ -1,0 +1,62 @@
+name: Release
+
+# Publishing only ever runs from a signed tag. Consumers verify the attestation:
+#   gh attestation verify --repo payzum-dev/payzum-ruby <artifact>
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify-tag:
+    name: Refuse unsigned tags
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      verified: ${{ steps.check.outputs.verified }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verified=$(gh api "repos/${{ github.repository }}/git/ref/tags/${GITHUB_REF_NAME}" \
+            --jq '.verification.verified')
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+          test "$verified" = "true" || { echo "tag is not signed/verified"; exit 1; }
+
+  publish:
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    # Trusted Publishing: no API key in the repo. Configure the publisher on
+    # rubygems.org for this repository, workflow and environment.
+    environment: rubygems
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Test the tagged tree
+        run: bundle exec rspec
+
+      - name: Build the gem
+        run: gem build payzum.gemspec
+
+      - name: Attest the gem
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2.2.0
+        with:
+          subject-path: payzum-*.gem
+
+      - name: Publish to RubyGems
+        uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0

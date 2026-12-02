@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: RuboCop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - run: bundle exec rubocop --format progress
+
+  test:
+    name: RSpec (Ruby ${{ matrix.ruby }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.0', '3.2', '3.3']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      - name: Test
+        env:
+          COVERAGE: 'true'
+        run: bundle exec rspec --format progress
+
+  conformance:
+    name: cross-language conformance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the SDK
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          path: sdks/payzum-ruby
+          persist-credentials: false
+
+      - name: Check out the conformance harness
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          repository: payzum-dev/payzum-conformance
+          # A tag, not the default branch: a change to the harness would
+          # otherwise silently rewrite conformance verdicts.
+          ref: v0.1.0
+          path: sdks/payzum-conformance
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: '3.3'
+
+      - uses: actions/setup-node@f1f314fca9dfce2769ece7d933488f076716723e # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Run the Ruby runner against the fake API
+        env:
+          CONFORMANCE_URL: https://localhost:8443
+          CONFORMANCE_CA: ${{ github.workspace }}/sdks/payzum-conformance/certs/ca.crt
+          CONFORMANCE_SDKS_ROOT: ${{ github.workspace }}/sdks
+        run: |
+          cd sdks/payzum-conformance
+          ./certs/gen.sh
+          node server/server.mjs &
+          for _ in $(seq 1 50); do
+            curl -sS --cacert "$CONFORMANCE_CA" "$CONFORMANCE_URL/v1/status" >/dev/null 2>&1 && break
+            sleep 0.2
+          done
+          cd ../payzum-ruby
+          ruby ../payzum-conformance/runners/ruby/run.rb > "$RUNNER_TEMP/ruby.json"
+          cat "$RUNNER_TEMP/ruby.json"
