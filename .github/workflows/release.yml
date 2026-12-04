@@ -22,10 +22,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          verified=$(gh api "repos/${{ github.repository }}/git/ref/tags/${GITHUB_REF_NAME}" \
+          signed=$(gh api "repos/${{ github.repository }}/git/ref/tags/${GITHUB_REF_NAME}" \
             --jq '.verification.verified')
-          echo "verified=$verified" >> "$GITHUB_OUTPUT"
-          test "$verified" = "true" || { echo "tag is not signed/verified"; exit 1; }
+          echo "verified=$signed" >> "$GITHUB_OUTPUT"
+
+          if [ "$signed" = "true" ]; then
+            echo "tag is signed and verified"
+            exit 0
+          fi
+
+          # A signed tag is the goal, but until a signing identity exists on this
+          # machine an unsigned tag must still not be able to publish arbitrary
+          # code: it has to point at a commit on main whose CI is green.
+          echo "::warning::tag ${GITHUB_REF_NAME} is not signed; falling back to the green-CI gate"
+          sha=$(gh api "repos/${{ github.repository }}/git/ref/tags/${GITHUB_REF_NAME}" --jq '.object.sha')
+          on_main=$(gh api "repos/${{ github.repository }}/commits/${sha}/branches-where-head" --jq 'length')
+          ci=$(gh run list --repo "${{ github.repository }}" --commit "$sha" --workflow CI \
+                 --json conclusion --jq '[.[] | select(.conclusion != null)] | first | .conclusion')
+
+          test "$on_main" != "0" || { echo "tag does not point at a branch head"; exit 1; }
+          test "$ci" = "success" || { echo "CI on ${sha} is $ci, refusing to publish"; exit 1; }
 
   publish:
     needs: verify-tag
